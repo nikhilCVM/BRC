@@ -66,6 +66,16 @@ const sortMembersByDeceasedDate = (memberA, memberB) => {
   return sortMembersByFlatNo(memberA, memberB);
 };
 
+const escapeHtml = (value) =>
+  String(value ?? "-")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+
+const showPrintValue = (value) => value || "-";
+
 const MemberList = () => {
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -225,6 +235,129 @@ const MemberList = () => {
     doc.save("members-bio.pdf");
   };
 
+  const handlePrintAll = async () => {
+    try {
+      const response = await axios.get(`${API_URL}/api/members`, {
+        headers: getAuthHeaders()
+      });
+
+      const allMembers = [...response.data].sort((memberA, memberB) => {
+        const deceasedDifference =
+          Number(Boolean(memberA.isDeceased)) - Number(Boolean(memberB.isDeceased));
+
+        if (deceasedDifference !== 0) {
+          return deceasedDifference;
+        }
+
+        if (memberA.isDeceased && memberB.isDeceased) {
+          return sortMembersByDeceasedDate(memberA, memberB);
+        }
+
+        return sortMembersByFlatNo(memberA, memberB);
+      });
+
+      const printWindow = window.open("", "_blank", "width=900,height=700");
+
+      if (!printWindow) {
+        setError("Please allow pop-ups to print all member details.");
+        return;
+      }
+
+      const detailRow = (label, value) => `
+        <div class="field">
+          <div class="label">${escapeHtml(label)}</div>
+          <div class="value">${escapeHtml(showPrintValue(value))}</div>
+        </div>`;
+
+      const memberPages = allMembers
+        .map((member) => {
+          const familyRows = member.sonsDaughters?.length
+            ? member.sonsDaughters
+                .map(
+                  (familyMember) => `
+                    <tr>
+                      <td>${escapeHtml(showPrintValue(familyMember.name))}</td>
+                      <td>${escapeHtml(showPrintValue(familyMember.contact))}</td>
+                    </tr>`
+                )
+                .join("")
+            : '<tr><td colspan="2" class="empty">No sons or daughters added.</td></tr>';
+
+          return `
+            <section class="member-page">
+              <h1>Member Details</h1>
+              ${member.isDeceased ? '<div class="status">Deceased</div>' : ""}
+              <div class="grid">
+                ${detailRow("Name", member.name)}
+                ${detailRow("Flat No", member.flatNo)}
+                ${detailRow("Phone", member.phone)}
+                ${detailRow("DOB", formatDate(member.dob))}
+                ${detailRow("Blood Group", member.bloodGroup)}
+                ${detailRow("Joined BRC Year", member.joinedBrcYear)}
+                ${detailRow("Marriage Date", formatDate(member.marriageDate))}
+                ${detailRow("Spouse Name", member.spouseName)}
+                ${detailRow("Emergency Contact Person", member.emergencyContactPerson)}
+                ${detailRow("Emergency Phone", member.emergencyPhone)}
+                ${detailRow("Occupation Details", member.occupationDetails || member.occupation)}
+                ${detailRow("Address", member.address).replace('class="field"', 'class="field full"')}
+                ${detailRow("Retired When/Where", member.retiredWhenWhere || member.retiredDetails).replace('class="field"', 'class="field full"')}
+                ${detailRow("Positions and Achievements", member.positionsAndAchievements).replace('class="field"', 'class="field full"')}
+                ${detailRow("Countries Visited", member.countriesVisited).replace('class="field"', 'class="field full"')}
+                ${detailRow("Additional Information", member.additionalInformation).replace('class="field"', 'class="field full"')}
+              </div>
+              <h2>Sons / Daughters</h2>
+              <table>
+                <thead><tr><th>Name</th><th>Contact</th></tr></thead>
+                <tbody>${familyRows}</tbody>
+              </table>
+            </section>`;
+        })
+        .join("");
+
+      printWindow.document.open();
+      printWindow.document.write(`<!DOCTYPE html>
+        <html>
+          <head>
+            <meta charset="utf-8" />
+            <title>All Member Details</title>
+            <style>
+              @page { size: portrait; margin: 12mm; }
+              * { box-sizing: border-box; }
+              html, body { margin: 0; padding: 0; background: #fff; }
+              body { color: #111827; font-family: Arial, Helvetica, sans-serif; font-size: 12px; }
+              .member-page { width: 100%; page-break-after: always; break-after: page; }
+              .member-page:last-child { page-break-after: auto; break-after: auto; }
+              h1 { margin: 0 0 18px; font-size: 22px; }
+              h2 { margin: 22px 0 10px; font-size: 16px; }
+              .status { display: inline-block; margin: -12px 0 10px; color: #991b1b; font-weight: bold; }
+              .grid { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #d1d5db; }
+              .field { min-height: 48px; padding: 9px 10px; border-bottom: 1px solid #d1d5db; break-inside: avoid; }
+              .field:nth-child(odd) { border-right: 1px solid #d1d5db; }
+              .field.full { grid-column: 1 / -1; border-right: 0; }
+              .label { margin-bottom: 4px; color: #6b7280; font-size: 11px; font-weight: bold; }
+              .value { color: #111827; white-space: pre-wrap; }
+              table { width: 100%; border-collapse: collapse; border: 1px solid #d1d5db; }
+              th, td { padding: 9px 10px; border-bottom: 1px solid #d1d5db; text-align: left; }
+              th { background: #f3f4f6; }
+              tr { break-inside: avoid; }
+              .empty { color: #6b7280; }
+              @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+            </style>
+          </head>
+          <body>${memberPages || '<p>No members found.</p>'}</body>
+        </html>`);
+      printWindow.document.close();
+
+      printWindow.onload = () => {
+        printWindow.focus();
+        printWindow.print();
+        printWindow.onafterprint = () => printWindow.close();
+      };
+    } catch (err) {
+      setError("Failed to prepare all member details for printing");
+    }
+  };
+
   const renderMemberTable = (
     title,
     sectionMembers,
@@ -380,6 +513,15 @@ const MemberList = () => {
         <h2 className="text-2xl font-semibold text-gray-900">Members</h2>
 
         <div className="flex flex-col gap-3 sm:flex-row">
+          <button
+            type="button"
+            onClick={handlePrintAll}
+            disabled={loading}
+            className="rounded-md border border-gray-700 px-4 py-2 text-center text-sm font-medium text-gray-800 hover:bg-gray-100 disabled:cursor-not-allowed disabled:border-gray-300 disabled:text-gray-400"
+          >
+            Print All
+          </button>
+
           <button
             type="button"
             onClick={handleDownloadPdf}
