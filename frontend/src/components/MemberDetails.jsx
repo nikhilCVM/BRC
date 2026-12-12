@@ -24,6 +24,20 @@ const formatDate = (dateValue) => {
 
 const showValue = (value) => value || "-";
 
+const escapeHtml = (value) =>
+  String(value ?? "-")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+
+const detailRow = (label, value) => `
+  <div class="field">
+    <div class="label">${escapeHtml(label)}</div>
+    <div class="value">${escapeHtml(value)}</div>
+  </div>`;
+
 const MemberDetails = () => {
   const { id } = useParams();
   const [member, setMember] = useState(null);
@@ -47,6 +61,92 @@ const MemberDetails = () => {
     fetchMember();
   }, [id]);
 
+  const handlePrint = () => {
+    const printWindow = window.open("", "_blank", "width=900,height=700");
+
+    if (!printWindow) {
+      window.print();
+      return;
+    }
+
+    const familyRows = member.sonsDaughters?.length
+      ? member.sonsDaughters
+          .map(
+            (familyMember) => `
+              <tr>
+                <td>${escapeHtml(showValue(familyMember.name))}</td>
+                <td>${escapeHtml(showValue(familyMember.contact))}</td>
+              </tr>`
+          )
+          .join("")
+      : '<tr><td colspan="2" class="empty">No sons or daughters added.</td></tr>';
+
+    printWindow.document.open();
+    printWindow.document.write(`<!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>Member Details - ${escapeHtml(member.name)}</title>
+          <style>
+            @page { size: portrait; margin: 12mm; }
+            * { box-sizing: border-box; }
+            html, body { margin: 0; padding: 0; background: #fff; }
+            body { color: #111827; font-family: Arial, Helvetica, sans-serif; font-size: 12px; }
+            .sheet { width: 100%; }
+            h1 { margin: 0 0 18px; font-size: 22px; }
+            h2 { margin: 22px 0 10px; font-size: 16px; }
+            .grid { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #d1d5db; }
+            .field { min-height: 48px; padding: 9px 10px; border-bottom: 1px solid #d1d5db; break-inside: avoid; }
+            .field:nth-child(odd) { border-right: 1px solid #d1d5db; }
+            .field.full { grid-column: 1 / -1; border-right: 0; }
+            .label { margin-bottom: 4px; color: #6b7280; font-size: 11px; font-weight: bold; }
+            .value { color: #111827; white-space: pre-wrap; }
+            table { width: 100%; border-collapse: collapse; border: 1px solid #d1d5db; }
+            th, td { padding: 9px 10px; border-bottom: 1px solid #d1d5db; text-align: left; }
+            th { background: #f3f4f6; }
+            tr { break-inside: avoid; }
+            .empty { color: #6b7280; }
+            @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+          </style>
+        </head>
+        <body>
+          <div class="sheet">
+            <h1>Member Details</h1>
+            <div class="grid">
+              ${detailRow("Name", member.name)}
+              ${detailRow("Flat No", showValue(member.flatNo))}
+              ${detailRow("Phone", showValue(member.phone))}
+              ${detailRow("DOB", formatDate(member.dob))}
+              ${detailRow("Blood Group", showValue(member.bloodGroup))}
+              ${detailRow("Joined BRC Year", showValue(member.joinedBrcYear))}
+              ${detailRow("Marriage Date", formatDate(member.marriageDate))}
+              ${detailRow("Spouse Name", showValue(member.spouseName))}
+              ${detailRow("Emergency Contact Person", showValue(member.emergencyContactPerson))}
+              ${detailRow("Emergency Phone", showValue(member.emergencyPhone))}
+              ${detailRow("Occupation Details", showValue(member.occupationDetails || member.occupation))}
+              ${detailRow("Address", showValue(member.address)).replace('class="field"', 'class="field full"')}
+              ${detailRow("Retired When/Where", showValue(member.retiredWhenWhere || member.retiredDetails)).replace('class="field"', 'class="field full"')}
+              ${detailRow("Positions and Achievements", showValue(member.positionsAndAchievements)).replace('class="field"', 'class="field full"')}
+              ${detailRow("Countries Visited", showValue(member.countriesVisited)).replace('class="field"', 'class="field full"')}
+              ${detailRow("Additional Information", showValue(member.additionalInformation)).replace('class="field"', 'class="field full"')}
+            </div>
+            <h2>Sons / Daughters</h2>
+            <table>
+              <thead><tr><th>Name</th><th>Contact</th></tr></thead>
+              <tbody>${familyRows}</tbody>
+            </table>
+          </div>
+        </body>
+      </html>`);
+    printWindow.document.close();
+
+    printWindow.onload = () => {
+      printWindow.focus();
+      printWindow.print();
+      printWindow.onafterprint = () => printWindow.close();
+    };
+  };
+
   if (loading) {
     return <p className="p-6 text-gray-600">Loading member details...</p>;
   }
@@ -60,10 +160,19 @@ const MemberDetails = () => {
   }
 
   return (
-    <div className="mx-auto max-w-4xl p-6">
-      <h2 className="mb-6 text-2xl font-semibold text-gray-900">
-        Member Details
-      </h2>
+    <div className="member-details-print mx-auto max-w-4xl p-6">
+      <div className="mb-6 flex items-center justify-between gap-4">
+        <h2 className="text-2xl font-semibold text-gray-900">
+          Member Details
+        </h2>
+        <button
+          type="button"
+          onClick={handlePrint}
+          className="no-print inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+        >
+          Print
+        </button>
+      </div>
 
       <div className="grid gap-4 rounded-md border border-gray-200 bg-white p-5 md:grid-cols-2">
         <div>
